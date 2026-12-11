@@ -15,6 +15,7 @@ async function temporarySite(citations = 108) {
   return { dataFile: pathToFileURL(dataPath), indexFile: pathToFileURL(indexPath) };
 }
 test("extracts citations", () => assert.equal(extractCitationCount(responseData(109)), 109));
+test("accepts a count returned as a decimal string", () => assert.equal(extractCitationCount(responseData("0")), 0));
 test("updates the static fallback", () => assert.match(updateStaticCitationFallback(metric(108), 1000), /<strong>1,000<\/strong>/));
 test("adds the live marker to the static fallback", () => assert.match(updateStaticCitationFallback(metric(108), 108), />live<\/i>/));
 test("writes SerpApi data and index together", async () => {
@@ -23,8 +24,15 @@ test("writes SerpApi data and index together", async () => {
   assert.equal(JSON.parse(await readFile(files.dataFile, "utf8")).citations, 109);
   assert.match(await readFile(files.indexFile, "utf8"), /<strong>109<\/strong>/);
 });
-test("keeps files when the count decreases", async () => {
+test("publishes a lower valid count to both files", async () => {
   const files = await temporarySite();
-  await assert.rejects(updateScholar({ ...files, apiKey: "test", fetchImpl: async () => new Response(JSON.stringify(responseData(107))) }), /decreased/);
-  assert.match(await readFile(files.indexFile, "utf8"), /<strong>108<\/strong>/);
+  await updateScholar({ ...files, apiKey: "test", fetchImpl: async () => new Response(JSON.stringify(responseData(107))) });
+  assert.equal(JSON.parse(await readFile(files.dataFile, "utf8")).citations, 107);
+  assert.match(await readFile(files.indexFile, "utf8"), /<strong>107<\/strong>/);
+});
+test("keeps both files when the response does not contain a valid count", async () => {
+  const files = await temporarySite();
+  await assert.rejects(updateScholar({ ...files, apiKey: "test", fetchImpl: async () => new Response(JSON.stringify(responseData(null))) }), /valid citation count/);
+  assert.equal(await readFile(files.dataFile, "utf8"), '{"citations":108}\n');
+  assert.equal(await readFile(files.indexFile, "utf8"), `<!doctype html>${metric()}`);
 });

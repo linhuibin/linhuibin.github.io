@@ -12,7 +12,8 @@ export function extractCitationCount(payload) {
   if (!payload || typeof payload !== "object" || payload.error) throw new Error("SerpApi returned an API error");
   const table = payload.cited_by?.table;
   const citationRow = Array.isArray(table) ? table.find((row) => row?.citations) : undefined;
-  const citations = Number(citationRow?.citations?.all);
+  const total = citationRow?.citations?.all;
+  const citations = typeof total === "string" && /^\d+$/.test(total.trim()) ? Number(total) : total;
   if (!Number.isSafeInteger(citations) || citations < 0) throw new Error("SerpApi did not return a valid citation count");
   return citations;
 }
@@ -23,8 +24,7 @@ export function updateStaticCitationFallback(html, citations) {
 
 export async function updateScholar({ apiKey = process.env.SERPAPI_KEY, dataFile = defaultDataFile, indexFile = defaultIndexFile, endpoint = defaultEndpoint, fetchImpl = fetch, now = () => new Date() } = {}) {
   if (!apiKey) throw new Error("SERPAPI_KEY is not configured");
-  const [currentData, indexHtml] = await Promise.all([readFile(dataFile, "utf8"), readFile(indexFile, "utf8")]);
-  const current = JSON.parse(currentData);
+  const indexHtml = await readFile(indexFile, "utf8");
   const requestUrl = new URL(endpoint);
   requestUrl.searchParams.set("engine", "google_scholar_author");
   requestUrl.searchParams.set("author_id", authorId);
@@ -34,8 +34,6 @@ export async function updateScholar({ apiKey = process.env.SERPAPI_KEY, dataFile
   if (!response.ok) throw new Error(`SerpApi returned HTTP ${response.status}`);
   let payload; try { payload = await response.json(); } catch { throw new Error("SerpApi returned invalid JSON"); }
   const citations = extractCitationCount(payload);
-  const previousCitations = Number(current.citations ?? 0);
-  if (Number.isFinite(previousCitations) && citations < previousCitations) throw new Error("The citation count decreased; keeping the existing value");
   const next = { citations, source: "Google Scholar via SerpApi", live: true, checkedAt: now().toISOString() };
   const updatedIndex = updateStaticScholarMetric(indexHtml, next);
   await Promise.all([writeFile(dataFile, JSON.stringify(next, null, 2) + "\n"), writeFile(indexFile, updatedIndex)]);
